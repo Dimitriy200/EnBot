@@ -11,21 +11,12 @@ from aiogram.enums import ParseMode
 
 import os
 from dotenv import load_dotenv
-from pathlib import Path
-import logging
 
+import logging
+logging.basicConfig(level=logging.INFO)
 
 load_dotenv()
 TOKEN=os.getenv("TOKEN")
-PATH_LOG=os.getenv("PATH_LOG")
-
-logging.basicConfig(
-    level = logging.INFO,
-    filename =  Path(PATH_LOG).joinpath('logs.log'),
-    filemode = "w",
-    format = "%(asctime)s %(levelname)s [%(filename)s:%(lineno)d] %(message)s"
-)
-
 
 async def main():
     await db.init()
