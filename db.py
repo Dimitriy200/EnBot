@@ -26,13 +26,16 @@ CREATE TABLE IF NOT EXISTS user_words (
 
 async def init():
     async with aiosqlite.connect(DB_PATH) as con:
-        await con.executescript(SCHEMA); await con.commit()
+        await con.executescript(SCHEMA) 
+        await con.commit()
+
 
 async def add_user_if_missing(chat_id):
     async with aiosqlite.connect(DB_PATH) as con:
         await con.execute(
             "INSERT OR IGNORE INTO users (chat_id) VALUES (?)", (chat_id,))
         await con.commit()
+
 
 async def learn_word(chat_id, en, ru, kind="noun"):
     async with aiosqlite.connect(DB_PATH) as con:
@@ -43,6 +46,7 @@ async def learn_word(chat_id, en, ru, kind="noun"):
             (chat_id, cur.lastrowid, date.today().isoformat()))
         await con.commit()
 
+
 async def known_words(chat_id):
     async with aiosqlite.connect(DB_PATH) as con:
         con.row_factory = aiosqlite.Row
@@ -50,6 +54,7 @@ async def known_words(chat_id):
             SELECT w.id, w.en, w.ru, w.kind FROM user_words uw
             JOIN words w ON w.id = uw.word_id WHERE uw.chat_id = ?""", (chat_id,))
         return await cur.fetchall()
+
 
 async def due_words(chat_id):   # слова, срок повторения которых настал
     async with aiosqlite.connect(DB_PATH) as con:
@@ -60,6 +65,7 @@ async def due_words(chat_id):   # слова, срок повторения ко
             WHERE uw.chat_id = ? AND uw.next_review <= ?""",
             (chat_id, date.today().isoformat()))
         return await cur.fetchall()
+
 
 async def review_result(chat_id, word_id, ok: bool):
     async with aiosqlite.connect(DB_PATH) as con:
@@ -74,6 +80,7 @@ async def review_result(chat_id, word_id, ok: bool):
             DO UPDATE SET box=excluded.box, next_review=excluded.next_review""",
             (chat_id, word_id, box, next_rev))
         await con.commit()
+
 
 async def all_users():
     async with aiosqlite.connect(DB_PATH) as con:

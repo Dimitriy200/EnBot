@@ -2,7 +2,9 @@ from aiogram import Router, F
 from aiogram.filters import CommandStart, Command
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message, CallbackQuery
+
 import db
+
 from keyboards import session_kb
 from handlers.cards import start_cards
 from handlers.dialog import start_dialog
@@ -10,18 +12,22 @@ from handlers.dialog import start_dialog
 router = Router()
 START_PHRASES = {"начать", "урок", "занятие", "start"}
 
+
 class AddWord(StatesGroup):
     wait_en = State()
     wait_ru = State()
+
 
 async def start_add_word(message: Message, state):
     await state.set_state(AddWord.wait_en)
     await message.answer("Какое слово добавить в словарь?")
 
+
 @router.message(CommandStart())
 async def on_start(msg: Message):
     await db.add_user_if_missing(msg.from_user.id)   # + стартовый набор слов через db.learn_word
     await msg.answer("Привет! Напиши «начать» или выбери режим:", reply_markup=session_kb())
+
 
 @router.callback_query(F.data.startswith("session:"))
 async def session_choice(cq: CallbackQuery, state):
@@ -35,6 +41,7 @@ async def session_choice(cq: CallbackQuery, state):
         return
     if mode == "cards": await start_cards(cq.message, state, cq.from_user.id)
     else:               await start_dialog(cq.message, state, cq.from_user.id)
+
 
 @router.message(Command("add"))   # /add cat
 async def add_cmd(msg: Message, state):
@@ -53,6 +60,7 @@ async def add_cmd(msg: Message, state):
     await state.clear()
     await msg.answer(f"Слово <b>{en}</b> в словаре ✅")
 
+
 @router.message(AddWord.wait_en, F.text)
 async def add_en(msg: Message, state):
     en = msg.text.strip().lower()
@@ -60,12 +68,14 @@ async def add_en(msg: Message, state):
     await state.set_state(AddWord.wait_ru)
     await msg.answer("Перевод на русский?")
 
+
 @router.message(AddWord.wait_ru, F.text)
 async def add_ru(msg: Message, state):
     en = (await state.get_data())["en"]
     await db.learn_word(msg.from_user.id, en, msg.text.strip())
     await state.clear()
     await msg.answer(f"Слово <b>{en}</b> в словаре ✅")
+
 
 @router.message(F.text)   # ловит свободный текст ВНЕ сессий (роутер включён последним!)
 async def free_text(msg: Message, state):
