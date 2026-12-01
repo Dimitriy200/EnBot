@@ -1,32 +1,40 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { api, applyTheme, haptic, userName, Word, State } from "./telegram";
+import { api, applyTheme, watchTheme, haptic, userName, State } from "./telegram";
 import "./styles.css";
 
 type Tab = "cards" | "dict" | "stats";
 
 // ================= Карточки (флеш-сессия) =================
 
-function CardsTab({ state, reload }: { state: State; reload: () => void }) {
-  const [queue] = useState<Word[]>(() => [...state.due].sort(() => Math.random() - 0.5));
-  const [idx, setIdx] = useState(0);
+function CardsTab({ state, reload }: { state: State; reload: () => Promise<void> }) {
   const [flipped, setFlipped] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
-  const word = queue[idx];
+  const word = state.session.card;
 
   async function grade(g: number) {
-    if (!word) return;
+    if (!word || saving) return;
     haptic(g >= 3 ? "light" : "heavy");
-    await api.review(word.id, g);
-    setFlipped(false);
-    setIdx((i) => i + 1);
+    setSaving(true);
+    setError("");
+    try {
+      await api.review(word.id, g);
+      setFlipped(false);
+      await reload();
+    } catch {
+      setError("Не удалось сохранить ответ. Попробуйте ещё раз.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   if (!word) {
     return (
       <div className="done">
         <div className="big">🎉</div>
-        <p>Сессия окончена! Вернитесь к следующему повторению.</p>
+        <p>{state.session.reviewed >= state.session.limit ? "Дневной лимит выполнен! Возвращайтесь завтра." : "Пока нет карточек для повторения."}</p>
         <br />
         <button className="g3" style={{ border: "none", borderRadius: 12, padding: "12px 24px", color: "#fff" }}
           onClick={() => { reload(); }}>
@@ -39,8 +47,9 @@ function CardsTab({ state, reload }: { state: State; reload: () => void }) {
   return (
     <>
       <div className="progress">
-        <div style={{ width: `${(idx / queue.length) * 100}%` }} />
+        <div style={{ width: `${(state.session.reviewed / state.session.limit) * 100}%` }} />
       </div>
+      <p className="session-count">Повторено сегодня: {state.session.reviewed} / {state.session.limit}</p>
       <div className="flashcard" onClick={() => { setFlipped(!flipped); haptic("light"); }}>
         <div className="front">{word.ru}</div>
         {flipped ? (
@@ -54,12 +63,13 @@ function CardsTab({ state, reload }: { state: State; reload: () => void }) {
       </div>
       {flipped && (
         <div className="grades">
-          <button className="g1" onClick={() => grade(1)}>❌ Забыл</button>
-          <button className="g2" onClick={() => grade(2)}>😕 Плохо</button>
-          <button className="g3" onClick={() => grade(3)}>🙂 Помню</button>
-          <button className="g4" onClick={() => grade(4)}>✅ Отлично</button>
+          <button className="g1" disabled={saving} onClick={() => grade(1)}>❌ Забыл</button>
+          <button className="g2" disabled={saving} onClick={() => grade(2)}>😕 Плохо</button>
+          <button className="g3" disabled={saving} onClick={() => grade(3)}>🙂 Помню</button>
+          <button className="g4" disabled={saving} onClick={() => grade(4)}>✅ Отлично</button>
         </div>
       )}
+      {error && <p role="alert">{error}</p>}
     </>
   );
 }
@@ -133,7 +143,9 @@ function App() {
     try {
       const s = await api.getState();
       if (!s.ok) throw new Error("unauthorized");
+      if (!s.session) throw new Error("API устарел — перезапустите сервер");
       setState(s);
+      setError("");
     } catch (e: any) {
       setError(String(e?.message || e));
     }
@@ -142,6 +154,7 @@ function App() {
   useEffect(() => {
     applyTheme();
     reload();
+    return watchTheme();
   }, []);
 
   if (error) {
@@ -158,18 +171,14 @@ function App() {
       </div>
 
       {tab === "cards" && (
-        state.due.length === 0 ? (
-          <div className="empty"><div className="big">🎉</div>На сегодня всё повторено!<br />Загляните позже.</div>
-        ) : (
-          <CardsTab key={state.stats.due_today} state={state} reload={reload} />
-        )
+        <CardsTab state={state} reload={reload} />
       )}
       {tab === "dict" && <DictTab state={state} reload={reload} />}
       {tab === "stats" && <StatsTab state={state} />}
 
       <div className="tabs">
         <button className={tab === "cards" ? "active" : ""} onClick={() => { haptic("light"); setTab("cards"); }}>
-          🔁 Повторить<br />{state.stats.due_today > 0 ? `(${state.stats.due_today})` : ""}
+          🔁 Повторить<br />{`(${state.session.reviewed}/${state.session.limit})`}
         </button>
         <button className={tab === "dict" ? "active" : ""} onClick={() => { haptic("light"); setTab("dict"); }}>
           📖 Словарь<br />({state.stats.total})

@@ -12,6 +12,7 @@ export interface State {
   due: Word[];
   dictionary: Word[];
   stats: { total: number; due_today: number; mature_boxes: number };
+  session: { reviewed: number; limit: number; card: Word | null };
 }
 
 const tg = (window as any).Telegram?.WebApp;
@@ -62,15 +63,19 @@ export function haptic(style: "light" | "medium" | "heavy" | "rigid" | "soft" = 
 
 export function applyTheme() {
   if (!tg) return;
-  document.documentElement.style.setProperty("--bg", tg.themeParams?.bg_color || "#ffffff");
-  document.documentElement.style.setProperty("--text", tg.themeParams?.text_color || "#17253b");
-  document.documentElement.style.setProperty(
-    "--accent",
-    tg.themeParams?.button_text_color ? tg.colorScheme === "dark" ? "#8774e1" : "#3390ec" : "#3390ec"
-  );
-  tg.setHeaderColor?.("#ffffff");
-  tg.setBackgroundColor?.(tg.themeParams?.bg_color || "#ffffff");
+  const dark = tg.colorScheme === "dark";
+  const root = document.documentElement;
+  root.dataset.theme = dark ? "dark" : "light";
+  root.style.setProperty("--bg", tg.themeParams?.bg_color || (dark ? "#17212b" : "#ffffff"));
+  root.style.setProperty("--text", tg.themeParams?.text_color || (dark ? "#f5f5f5" : "#17253b"));
+  tg.setHeaderColor?.(tg.themeParams?.bg_color || (dark ? "#17212b" : "#ffffff"));
+  tg.setBackgroundColor?.(tg.themeParams?.bg_color || (dark ? "#17212b" : "#ffffff"));
   tg.expand?.();
+}
+
+export function watchTheme() {
+  tg?.onEvent?.("themeChanged", applyTheme);
+  return () => tg?.offEvent?.("themeChanged", applyTheme);
 }
 
 export function userName(): string {

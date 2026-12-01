@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 from urllib.parse import parse_qsl
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -20,6 +20,10 @@ import db
 BOT_SECRET_KEY = os.getenv("BOT_SECRET_KEY", "")  # из BotFather → /webapps → Secret Key
 
 app = FastAPI(title="Word Cards Mini App API")
+
+@app.on_event("startup")
+async def initialize_database():
+    await db.init()
 
 app.add_middleware(
     CORSMiddleware,
@@ -103,6 +107,7 @@ async def state(request: Request):
         "due": [dict(w) for w in due],
         "dictionary": [dict(w) for w in known],
         "stats": dict(stats),
+        "session": await db.daily_session(uid),
     }
 
 
@@ -112,8 +117,10 @@ async def review(request: Request, body: ReviewIn):
         uid = await get_uid(request)
     except ValueError:
         return {"ok": False, "error": "unauthorized"}
-    ok = body.grade >= 3                      # «помню»/«отлично» продвигают карточку
-    await db.review_result(uid, body.word_id, ok, grade=body.grade)
+    if body.grade not in (1, 2, 3, 4):
+        raise HTTPException(status_code=422, detail="Invalid grade")
+    if not await db.daily_review(uid, body.word_id, body.grade):
+        raise HTTPException(status_code=409, detail="Daily limit reached or card unavailable")
     return {"ok": True}
 
 

@@ -3,6 +3,7 @@ from datetime import date, timedelta
 
 DB_PATH = "bot.db"
 BOX_DAYS = {1: 1, 2: 2, 3: 4, 4: 7, 5: 14}
+DAILY_REVIEW_LIMIT = 30
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -21,6 +22,11 @@ CREATE TABLE IF NOT EXISTS user_words (
     box INTEGER NOT NULL DEFAULT 1,
     next_review TEXT NOT NULL,          -- ISO-дата следующего повторения
     PRIMARY KEY (chat_id, word_id)
+);
+CREATE TABLE IF NOT EXISTS daily_review_words (
+    chat_id INTEGER NOT NULL, day TEXT NOT NULL, word_id INTEGER NOT NULL,
+    initial_box INTEGER NOT NULL, reviews INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (chat_id, day, word_id)
 );
 """
 
@@ -65,6 +71,52 @@ async def due_words(chat_id):   # слова, срок повторения ко
             WHERE uw.chat_id = ? AND uw.next_review <= ?""",
             (chat_id, date.today().isoformat()))
         return await cur.fetchall()
+
+async def daily_session(chat_id):
+    day = date.today().isoformat()
+    async with aiosqlite.connect(DB_PATH) as con:
+        con.row_factory = aiosqlite.Row
+        await con.execute("""INSERT OR IGNORE INTO daily_review_words
+            (chat_id, day, word_id, initial_box)
+            SELECT chat_id, ?, word_id, box FROM user_words
+            WHERE chat_id = ? AND next_review <= ?""", (day, chat_id, day))
+        await con.commit()
+        count = (await (await con.execute("""SELECT COALESCE(SUM(reviews), 0)
+            FROM daily_review_words WHERE chat_id = ? AND day = ?""", (chat_id, day))).fetchone())[0]
+        card = None
+        if count < DAILY_REVIEW_LIMIT:
+            card = await (await con.execute("""SELECT w.id, w.en, w.ru
+                FROM daily_review_words d JOIN words w ON w.id = d.word_id
+                JOIN user_words uw ON uw.chat_id = d.chat_id AND uw.word_id = d.word_id
+                WHERE d.chat_id = ? AND d.day = ? ORDER BY d.reviews, RANDOM() LIMIT 1""",
+                (chat_id, day))).fetchone()
+        return {"reviewed": count, "limit": DAILY_REVIEW_LIMIT,
+                "card": dict(card) if card else None}
+
+
+async def daily_review(chat_id, word_id, grade):
+    day = date.today().isoformat()
+    async with aiosqlite.connect(DB_PATH) as con:
+        await con.execute("BEGIN IMMEDIATE")
+        count = (await (await con.execute("""SELECT COALESCE(SUM(reviews), 0)
+            FROM daily_review_words WHERE chat_id = ? AND day = ?""", (chat_id, day))).fetchone())[0]
+        row = await (await con.execute("""SELECT d.initial_box FROM daily_review_words d
+            JOIN user_words uw ON uw.chat_id = d.chat_id AND uw.word_id = d.word_id
+            WHERE d.chat_id = ? AND d.day = ? AND d.word_id = ?""", (chat_id, day, word_id))).fetchone()
+        if count >= DAILY_REVIEW_LIMIT or row is None:
+            await con.rollback()
+            return False
+        initial_box = row[0]
+        box = (min(initial_box + 1, 5) if grade == 4 else initial_box if grade == 3
+               else max(initial_box - 1, 1) if grade == 2 else 1)
+        next_review = (date.today() + timedelta(days=BOX_DAYS[box])).isoformat()
+        await con.execute("UPDATE user_words SET box = ?, next_review = ? WHERE chat_id = ? AND word_id = ?",
+                          (box, next_review, chat_id, word_id))
+        await con.execute("""UPDATE daily_review_words SET reviews = reviews + 1
+            WHERE chat_id = ? AND day = ? AND word_id = ?""", (chat_id, day, word_id))
+        await con.commit()
+        return True
+
 
 async def review_result(chat_id, word_id, ok: bool, grade: int | None = None):
     """grade: 1=forgot, 2=bad, 3=good, 4=great. Если grade=None — старое поведение по ok."""

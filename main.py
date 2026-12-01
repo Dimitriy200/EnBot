@@ -1,4 +1,9 @@
 import asyncio
+from dotenv import load_dotenv
+
+# Клавиатуры читают MINI_APP_URL при импорте.
+load_dotenv()
+
 from aiogram import Bot, Dispatcher
 from aiogram.fsm.storage.memory import MemoryStorage
 
@@ -10,13 +15,11 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 
 import os
-from dotenv import load_dotenv
 
 import logging
 logging.basicConfig(level=logging.INFO)
 
 
-load_dotenv()
 TOKEN=os.getenv("TOKEN")
 
 async def setup_bot_commands(bot):
