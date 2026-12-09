@@ -7,3 +7,4 @@ webapp/tsconfig.tsbuildinfo
 bot.db
 \.venv\
 *.venv
+.env
